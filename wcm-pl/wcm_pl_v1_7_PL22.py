@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Masanori Watabe
+# Part of the CDS-Polytope / WCM-PL project: https://github.com/watabe-masanori/cds-polytope
+# See LICENSE (GNU Affero General Public License v3 or later) for full terms.
 """
 wcm_pl.py — WCM-PL v1.7 reference implementation
 WCM (Watabe-Claude Method) 2026

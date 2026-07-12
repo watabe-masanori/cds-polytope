@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Masanori Watabe
+# Part of the CDS-Polytope / WCM-PL project: https://github.com/watabe-masanori/cds-polytope
+# See LICENSE (GNU Affero General Public License v3 or later) for full terms.
 import numpy as np
 import matplotlib
 matplotlib.use('Agg')

@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>🔬 WCM Tool A拡張 — ①超立体選択（探索用・見直し版）</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#07071a;--panel:#0d0d24;--bdr:#1a2848;--gold:#ffd166;--cyan:#00e5ff;
+  --green:#06d6a0;--orange:#ff8800;--red:#ff4d6d;--white:#f0f4ff;--dim:#3d5070;}
+body{display:flex;flex-direction:column;height:100vh;overflow:hidden;
+  background:var(--bg);color:var(--white);font-family:'Courier New',monospace;font-size:11px}
+input[type=range]{accent-color:var(--cyan)}
+
+#toolbar{height:40px;background:var(--panel);border-bottom:1px solid var(--bdr);
+  display:flex;align-items:center;padding:0 12px;gap:8px;flex-shrink:0}
+.logo{color:var(--gold);font-size:15px;flex-shrink:0}
+.badge{background:rgba(255,136,0,.12);border:1px solid var(--orange);
+  color:var(--orange);font-size:9px;padding:2px 6px;border-radius:10px;flex-shrink:0}
+.badge.note{background:rgba(255,77,109,.10);border-color:var(--red);color:var(--red)}
+
+#main{display:flex;flex:1;overflow:hidden}
+
+/* 左：操作パネル */
+#controls{width:300px;background:var(--panel);border-right:1px solid var(--bdr);
+  padding:12px;overflow-y:auto;flex-shrink:0}
+.bt{font-size:10px;color:var(--orange);letter-spacing:.1em;
+  border-bottom:1px solid var(--bdr);padding-bottom:3px;margin-bottom:8px;margin-top:14px}
+.bt:first-child{margin-top:0}
+.pr{margin-bottom:10px}
+.pr-label{display:flex;justify-content:space-between;font-size:11px;color:var(--cyan);margin-bottom:3px}
+.pr-val{color:var(--gold);font-weight:bold}
+.hint{font-size:9px;color:var(--dim);line-height:1.6;padding:5px 6px;
+  background:rgba(0,229,255,.04);border:1px solid var(--bdr);border-radius:2px;margin-top:4px}
+.hint.warn{background:rgba(255,77,109,.06);border-color:rgba(255,77,109,.3);color:#ffb3c1}
+
+/* 中央：選択結果と梯子 */
+#center{flex:1;display:flex;flex-direction:column;overflow-y:auto;padding:16px}
+#selection-banner{padding:12px 16px;border-radius:4px;border:1px solid var(--gold);
+  background:rgba(255,209,102,.08);margin-bottom:14px;font-size:14px;color:var(--gold);
+  display:flex;align-items:center;gap:10px}
+#selection-banner.none{border-color:var(--red);background:rgba(255,77,109,.08);color:var(--red)}
+
+table{width:100%;border-collapse:collapse;font-size:11px}
+th{text-align:left;color:var(--dim);font-size:9px;letter-spacing:.05em;
+  padding:5px 8px;border-bottom:1px solid var(--bdr)}
+td{padding:7px 8px;border-bottom:1px solid rgba(26,40,72,.5)}
+tr.chosen td{background:rgba(255,209,102,.07)}
+tr.infeasible td{color:var(--dim)}
+.reason{font-size:9px;color:var(--dim);display:block;margin-top:2px}
+.ref-pass{color:var(--green)}
+.ref-fail{color:var(--red)}
+.tag{display:inline-block;padding:1px 6px;border-radius:8px;font-size:9px;margin-left:6px}
+.tag.ok{background:rgba(6,214,160,.15);color:var(--green)}
+.tag.ng{background:rgba(255,77,109,.15);color:var(--red)}
+</style>
+</head>
+<body>
+
+<div id="toolbar">
+  <span class="logo">🔬 WCM Tool A拡張</span>
+  <span class="badge">①超立体選択 — 探索用ロジック（見直し版 rev.3: PL22整合、D5/Cell600追加）</span>
+  <span class="badge note">統計ゲート廃止：effect_sizeは参考表示のみ</span>
+</div>
+
+<div id="main">
+  <div id="controls">
+    <div class="bt">── N（この部屋のサンプル数） ──</div>
+    <div class="pr">
+      <div class="pr-label"><span>N</span><span class="pr-val" id="n-val">50,000</span></div>
+      <input type="range" id="n-slider" min="0" max="1000" step="1" value="620" oninput="onChange()">
+      <div class="hint">対数スケール：N=10〜5,000,000を指数的に走査します。</div>
+    </div>
+
+    <div class="bt">── 探索用しきい値（新・選択基準） ──</div>
+    <div class="pr">
+      <div class="pr-label"><span>min_explore_n（頂点あたり最低N）</span>
+        <span class="pr-val" id="minn-val">20</span></div>
+      <input type="range" id="minn-slider" min="3" max="300" step="1" value="20" oninput="onChange()">
+      <div class="hint">
+        「その頂点にせめて形が見える程度の点数があるか」だけを見る軽い経験則。
+        選択はこの値だけで決まります（下のeffect_sizeは選択に一切影響しません）。
+      </div>
+    </div>
+
+    <div class="bt">── effect_size（参考表示のみ） ──</div>
+    <div class="pr">
+      <div class="pr-label"><span>effect_size（Cohen's d）</span>
+        <span class="pr-val" id="es-val">0.30</span></div>
+      <input type="range" id="es-slider" min="5" max="120" step="1" value="30" oninput="onChange()">
+      <div class="hint">
+        小=0.2 ／ 中=0.5 ／ 大=0.8（Cohen慣例）。ここを動かすと右側の
+        「参考：統計的検証なら必要N」欄の数値と合否表示だけが変化します。
+        WCM-PLの統計的検証フェーズに進む際の目安であり、探索段階の
+        超立体選択そのものには使いません。
+      </div>
+      <div class="hint warn">
+        以前のバージョンはこのeffect_sizeから逆算した必要Nを選択の合否基準に
+        していましたが、WCM-PLの統計的検証フレームワークを探索フェーズに
+        持ち込むのは時期尚早でした。今回、選択ロジックと参考情報を分離しています。
+      </div>
+    </div>
+  </div>
+
+  <div id="center">
+    <div id="selection-banner"></div>
+    <table>
+      <thead>
+        <tr>
+          <th>超立体</th><th>頂点数</th><th>avg N/頂点</th>
+          <th>探索可否（新基準）</th><th>参考：統計的検証なら</th>
+        </tr>
+      </thead>
+      <tbody id="ladder-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+function gi(id){return document.getElementById(id);}
+
+// ── 超立体レジストリ ──
+// 2026-07-12整合: wcm_pl_v1_7_PL22.py の same_sign_vertex_risk() を実行して
+// 全6センサーのrisk_levelを直接確認した結果を反映（D5Sensor/Cell600Sensorが
+// 旧版では欠落していた。Cell600はE8と同じCATASTROPHICと判明——名前決め打ちの
+// e8like フラグではなく、risk_level ベースの汎用フラグに変更）。
+const POLYTOPES = [
+  {name:'E8',     n_vertices:240, label:'E8 root system', risk:'CATASTROPHIC'},
+  {name:'Cell600',n_vertices:120, label:'600-cell (120 binary icosahedral units)', risk:'CATASTROPHIC'},
+  {name:'D5',     n_vertices:40,  label:'D5 root system (±e_i±e_j/√2)', risk:'LOW'},
+  {name:'Cell24', n_vertices:24,  label:'24-cell / icositetrachoron', risk:'LOW'},
+  {name:'Cell16', n_vertices:8,   label:'16-cell / hexadecachoron', risk:'LOW'},
+  {name:'Cell5',  n_vertices:5,   label:'5-cell / 4-simplex', risk:'LOW'},
+];
+// 2026-07-05発見の N>400,000 無条件除外は、PL-20/PL-22（same_sign_vertex_risk +
+// normalization_scale_sensitivity）で「CATASTROPHIC幾何学×HIGH外れ値leverageの
+// 掛け算」と機構的に説明済み（NEGATIVE_RECORD #18解決）。この定数自体はv1.7本体
+// コードには存在せず、実務上の安全弁（メモリクラッシュ防止）として引き継いだもの。
+// CATASTROPHIC risk_levelを持つ超立体（E8・Cell600）全般に一般化して適用する。
+const MEMORY_GUARD_THRESHOLD = 400000;
+
+// ── N: 対数スケール ──
+const N_MIN=10, N_MAX=5_000_000;
+const NLOG_MIN=Math.log(N_MIN), NLOG_MAX=Math.log(N_MAX);
+function sliderToN(p){ return Math.exp(NLOG_MIN + (p/1000)*(NLOG_MAX-NLOG_MIN)); }
+
+// ── 標準正規分布の分位点（Acklam近似） ──
+function zInv(p){
+  const a=[-3.969683028665376e+01,2.209460984245205e+02,-2.759285104469687e+02,
+    1.383577518672690e+02,-3.066479806614716e+01,2.506628277459239e+00];
+  const b=[-5.447609879822406e+01,1.615858368580409e+02,-1.556989798598866e+02,
+    6.680131188771972e+01,-1.328068155288572e+01];
+  const c=[-7.784894002430293e-03,-3.223964580411365e-01,-2.400758277161838e+00,
+    -2.549732539343734e+00,4.374664141464968e+00,2.938163982698783e+00];
+  const d=[7.784695709041462e-03,3.224671290700398e-01,2.445134137142996e+00,
+    3.754408661907416e+00];
+  const plow=0.02425, phigh=1-plow;
+  let q,r;
+  if(p<plow){ q=Math.sqrt(-2*Math.log(p));
+    return (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1); }
+  if(p>phigh){ q=Math.sqrt(-2*Math.log(1-p));
+    return -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1); }
+  q=p-0.5; r=q*q;
+  return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);
+}
+function requiredNTwoSample(effectSize, alpha=0.05, power=0.8){
+  const za=zInv(1-alpha/2), zb=zInv(power);
+  return 2*Math.pow((za+zb)/effectSize, 2);
+}
+
+function computeLadder(N, minExploreN, effectSize){
+  const refRequiredN = requiredNTwoSample(effectSize);
+  return POLYTOPES.map(spec=>{
+    const avgN = N/spec.n_vertices;
+    let feasible=true;
+    const reasons=[];
+    if(spec.risk==='CATASTROPHIC' && N>MEMORY_GUARD_THRESHOLD){
+      feasible=false;
+      reasons.push(`N=${N.toLocaleString()} > 400,000 かつ risk=CATASTROPHIC（same_sign_vertex_risk、PL-20）: `
+        +`全同符号頂点への病的崩壊がCATASTROPHIC×HIGH leverageの掛け算で機構的に説明済み(NEGATIVE_RECORD #18)。`
+        +`rank正規化を使うか、この超立体を避けること`);
+    } else if(spec.risk==='CATASTROPHIC'){
+      reasons.push(`risk=CATASTROPHIC（全同符号頂点あり）だがN<=400,000のため一応探索可。rank正規化推奨`);
+    }
+    if(avgN<minExploreN){
+      feasible=false;
+      reasons.push(`avg N/頂点=${avgN.toFixed(1)} < 探索用最低値${minExploreN} → 形が見えない`);
+    } else if(feasible){
+      reasons.push(`avg N/頂点=${avgN.toFixed(1)} >= 探索用最低値${minExploreN} → 探索可`);
+    }
+    const wouldPassFormal = avgN>=refRequiredN;
+    return {...spec, avgN, feasible, reasons, wouldPassFormal, refRequiredN};
+  });
+}
+
+function onChange(){
+  const nP=parseFloat(gi('n-slider').value);
+  const N=Math.round(sliderToN(nP));
+  const minExploreN=parseFloat(gi('minn-slider').value);
+  const effectSize=parseFloat(gi('es-slider').value)/100;
+
+  gi('n-val').textContent=N.toLocaleString();
+  gi('minn-val').textContent=minExploreN;
+  gi('es-val').textContent=effectSize.toFixed(2);
+
+  const ladder=computeLadder(N, minExploreN, effectSize);
+  const chosen=ladder.find(c=>c.feasible);
+
+  const banner=gi('selection-banner');
+  if(chosen){
+    banner.className='';
+    banner.innerHTML=`→ 選択: <b>${chosen.name}</b>（${chosen.label}、頂点数${chosen.n_vertices}、avg N/頂点=${chosen.avgN.toFixed(1)}）`;
+  } else {
+    banner.className='none';
+    banner.innerHTML=`→ INSUFFICIENT_DATA：どの超立体でも探索用最低値${minExploreN}に届きません（正直な陰性報告）`;
+  }
+
+  const body=gi('ladder-body');
+  body.innerHTML=ladder.map(c=>`
+    <tr class="${c.feasible?'chosen':'infeasible'}">
+      <td>${c.name}<br><span class="reason">${c.label}</span></td>
+      <td>${c.n_vertices}</td>
+      <td>${c.avgN.toFixed(1)}</td>
+      <td>${c.feasible?'✓ 探索可':'✗ 不可'}
+        ${c.reasons.map(r=>`<span class="reason">${r}</span>`).join('')}</td>
+      <td>必要N=${c.refRequiredN.toFixed(1)}
+        <span class="tag ${c.wouldPassFormal?'ok':'ng'}">${c.wouldPassFormal?'可':'不可'}</span></td>
+    </tr>`).join('');
+}
+
+onChange();
+</script>
+</body>
+</html>

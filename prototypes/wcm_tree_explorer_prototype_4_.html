@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>🔬 WCM Tool A拡張 — 木構造探索パネル（①超立体・自動引継＋手動切替）</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#07071a;--panel:#0d0d24;--bdr:#1a2848;--gold:#ffd166;--cyan:#00e5ff;
+  --green:#06d6a0;--orange:#ff8800;--red:#ff4d6d;--white:#f0f4ff;--dim:#3d5070;}
+body{display:flex;flex-direction:column;height:100vh;overflow:hidden;
+  background:var(--bg);color:var(--white);font-family:'Courier New',monospace;font-size:11px}
+button{cursor:pointer;font-family:'Courier New',monospace}
+input[type=number]{font-family:'Courier New',monospace;background:var(--panel);
+  color:var(--white);border:1px solid var(--bdr);border-radius:2px;padding:2px 6px;width:56px}
+
+/* ── ツールバー ── */
+#toolbar{height:40px;background:var(--panel);border-bottom:1px solid var(--bdr);
+  display:flex;align-items:center;padding:0 12px;gap:8px;flex-shrink:0}
+.logo{color:var(--gold);font-size:15px;flex-shrink:0}
+.badge{background:rgba(0,229,255,.12);border:1px solid var(--cyan);
+  color:var(--cyan);font-size:9px;padding:2px 6px;border-radius:10px;flex-shrink:0}
+.badge.proto{background:rgba(255,136,0,.12);border-color:var(--orange);color:var(--orange)}
+.tb-btn{padding:4px 10px;border-radius:2px;border:1px solid var(--bdr);
+  background:transparent;color:var(--white);font-size:11px;flex-shrink:0}
+.tb-btn:hover{border-color:var(--cyan);color:var(--cyan)}
+.tb-item{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--dim);flex-shrink:0}
+
+#live-display{display:flex;align-items:center;gap:10px;
+  background:rgba(0,0,0,.3);margin-left:auto;
+  border:1px solid var(--bdr);border-radius:3px;
+  padding:3px 12px;flex-shrink:0}
+.live-item{display:flex;align-items:center;gap:5px;font-size:11px}
+.live-label{color:var(--dim);font-size:10px}
+.live-n{color:var(--cyan);font-weight:bold;min-width:64px;font-size:13px}
+.live-depth{color:var(--gold);font-weight:bold;min-width:24px;font-size:13px}
+.live-solid{color:var(--green);font-weight:bold;font-size:13px}
+
+/* ── パンくず ── */
+#breadcrumb{height:30px;background:rgba(0,0,0,.25);border-bottom:1px solid var(--bdr);
+  display:flex;align-items:center;padding:0 12px;gap:4px;flex-shrink:0;overflow-x:auto}
+.bc-item{padding:2px 8px;border-radius:2px;font-size:11px;color:var(--white);
+  cursor:pointer;white-space:nowrap;flex-shrink:0}
+.bc-item:hover{background:rgba(0,229,255,.10);color:var(--cyan)}
+.bc-item.current{color:var(--cyan);font-weight:bold;background:rgba(0,229,255,.06)}
+.bc-sep{color:var(--dim);flex-shrink:0}
+
+/* ── 超立体スイッチャー ── */
+#solid-switcher{display:flex;align-items:center;gap:6px;padding:6px 12px;
+  background:rgba(0,0,0,.2);border-bottom:1px solid var(--bdr);flex-shrink:0;overflow-x:auto}
+.sw-label{font-size:9px;color:var(--dim);flex-shrink:0;margin-right:4px}
+.sw-btn{padding:4px 10px;border-radius:3px;border:1px solid var(--bdr);
+  background:transparent;color:var(--dim);font-size:10px;flex-shrink:0;white-space:nowrap}
+.sw-btn:hover:not(:disabled){border-color:var(--cyan);color:var(--cyan)}
+.sw-btn.active{border-color:var(--green);background:rgba(6,214,160,.12);color:var(--green);font-weight:bold}
+.sw-btn:disabled{opacity:.3;cursor:not-allowed}
+.sw-note{font-size:9px;color:var(--dim);margin-left:auto;flex-shrink:0}
+
+/* ── メインレイアウト ── */
+#main{display:flex;flex:1;overflow:hidden}
+#center{flex:1;display:flex;flex-direction:column;overflow:hidden;padding:12px}
+#grid-wrap{flex:1;display:grid;gap:6px;overflow-y:auto;align-content:start}
+
+/* ── 各ボタン（セル） ── */
+.cell{position:relative;border-radius:4px;border:1px solid var(--bdr);
+  cursor:pointer;transition:transform .08s;overflow:hidden;background:var(--panel);
+  min-height:96px}
+.cell:hover{transform:scale(1.02)}
+.cell.idle{cursor:not-allowed}
+.cell.idle:hover{transform:none}
+.cell.hot{border:2px solid var(--gold);box-shadow:0 0 10px rgba(255,209,102,.5)}
+.c-bg{position:absolute;inset:0;z-index:0}
+.cell.idle .c-bg{background:rgba(61,80,112,.15) !important;opacity:1 !important}
+.c-content{position:relative;z-index:1;height:100%;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:2px}
+.cell .c-line{font-size:15px;color:#FFFFFF;font-weight:bold;
+  text-shadow:0 1px 3px rgba(0,0,0,.75);line-height:1.25}
+.cell.idle .c-line{opacity:.45}
+.cell.e8 .c-line{font-size:11px}
+.c-nexthop{color:var(--gold) !important}
+.lock{position:absolute;top:4px;right:6px;font-size:13px;z-index:2}
+#insufficient{padding:30px;text-align:center;color:var(--red);font-size:13px}
+</style>
+</head>
+<body>
+
+<div id="toolbar">
+  <span class="logo">🔬 WCM Tool A拡張</span>
+  <span class="badge proto">PROTOTYPE — 木構造探索＋①超立体 自動引継/手動切替（PL22整合版: D5/Cell600追加）</span>
+  <button class="tb-btn" onclick="goRoot()">🏠 ルート</button>
+  <button class="tb-btn" onclick="goUp()">⬆ 一つ上へ</button>
+  <div class="tb-item">min_explore_n=
+    <input type="number" id="min-explore-input" value="20" min="1" max="100000" oninput="render()">
+  </div>
+  <div id="live-display">
+    <div class="live-item"><span class="live-label">depth =</span>
+      <span class="live-depth" id="live-depth">0</span></div>
+    <div style="width:1px;height:14px;background:var(--bdr)"></div>
+    <div class="live-item"><span class="live-label">N =</span>
+      <span class="live-n" id="live-n">——</span></div>
+    <div style="width:1px;height:14px;background:var(--bdr)"></div>
+    <div class="live-item"><span class="live-label">超立体 =</span>
+      <span class="live-solid" id="live-solid">——</span></div>
+  </div>
+</div>
+
+<div id="breadcrumb"></div>
+<div id="solid-switcher"></div>
+
+<div id="main">
+  <div id="center">
+    <div id="grid-wrap"></div>
+  </div>
+</div>
+
+<script>
+const V24 = ['#ff2222','#ff6600','#ffaa00','#ffdd00','#aaff00','#44ff44',
+  '#00ff88','#00ffcc','#00eeff','#00aaff','#0066ff','#2200ff',
+  '#8800ff','#cc00ff','#ff00cc','#ff0066','#ff8888','#ffcc88',
+  '#88ffcc','#88ccff','#cc88ff','#ff88cc','#ffee88','#88ffaa'];
+
+// ── 超立体レジストリ（最密→最粗の順） ──
+// 2026-07-12整合: wcm_pl_v1_7_PL22.py の same_sign_vertex_risk() 実測結果を反映。
+// D5Sensor(40頂点)・Cell600Sensor(120頂点)が旧版で欠落していた。
+// Cell600はE8と同じCATASTROPHIC risk（全同符号頂点あり）と判明したため、
+// e8like決め打ちフラグをrisk_levelベースに一般化。
+const SOLIDS = [
+  {name:'E8',     n:240, risk:'CATASTROPHIC'},
+  {name:'Cell600',n:120, risk:'CATASTROPHIC'},
+  {name:'D5',     n:40,  risk:'LOW'},
+  {name:'Cell24', n:24,  risk:'LOW'},
+  {name:'Cell16', n:8,   risk:'LOW'},
+  {name:'Cell5',  n:5,   risk:'LOW'},
+];
+// v1.7本体コードには定数として存在しないが、実務上の安全弁（メモリクラッシュ
+// 防止）として保持。CATASTROPHIC risk_levelを持つ超立体全般に適用する。
+const MEMORY_GUARD_THRESHOLD = 400000;
+const ROOT_N = 120000;
+const LOSS   = 0.82;
+const TAU    = 0.35;
+const MAX_LOOKAHEAD = 20;
+
+function gi(id){return document.getElementById(id);}
+function nOf(solidName){ return SOLIDS.find(s=>s.name===solidName).n; }
+function currentMinExploreN(){ return parseFloat(gi('min-explore-input').value)||20; }
+
+// ── パス依存の疑似乱数シード（超立体ごとに系列を分離） ──
+function hashPath(path){
+  let h=2166136261;
+  for(const p of path){ h=(h^ (p+1))*16777619; h=h>>>0; }
+  return h||1;
+}
+function hashSeed(path, nVertices){
+  return hashPath([...path, 100000+nVertices]);
+}
+function seeded(seed){let s=seed%2147483647;if(s<=0)s+=2147483646;
+  return()=>{s=(s*16807)%2147483647;return (s-1)/2147483646;};}
+
+function softmax(raw,tau){
+  const scaled=raw.map(v=>v/tau);
+  const m=Math.max(...scaled);
+  const exps=scaled.map(v=>Math.exp(v-m));
+  const sum=exps.reduce((a,b)=>a+b,0);
+  return exps.map(v=>v/sum);
+}
+
+// このpath・この超立体（nVertices頂点）における子の cosD・N を生成
+function scanNode(path,parentN,nVertices){
+  const seed=hashSeed(path,nVertices);
+  const rnd=seeded(seed);
+  const raw=new Array(nVertices).fill(0).map(()=>rnd()*0.4);
+  if(seed%5===0){ raw[(seed>>3)%nVertices]+=0.9; }
+  else if(seed%5===1){ raw[(seed>>3)%nVertices]+=0.5; raw[(seed>>5)%nVertices]+=0.45; }
+  const weights=softmax(raw,TAU);
+  const childN=weights.map(w=>Math.max(0,Math.round(parentN*w*LOSS)));
+  let hotIdx=0;
+  raw.forEach((v,i)=>{if(v>raw[hotIdx])hotIdx=i;});
+  return {raw,weights,childN,hotIdx,nVertices};
+}
+
+// ①探索用ラダー：軽い経験則のみで「探索可」を判定（統計ゲートは使わない）
+function ladderFor(N, minExploreN){
+  return SOLIDS.map(s=>{
+    const avgN=N/s.n;
+    let feasible=true; const reasons=[];
+    if(s.risk==='CATASTROPHIC' && N>MEMORY_GUARD_THRESHOLD){
+      feasible=false;
+      reasons.push(`N>${MEMORY_GUARD_THRESHOLD.toLocaleString()} かつ risk=CATASTROPHIC(same_sign_vertex_risk, PL-20): 全同符号頂点への病的崩壊(#18)のため除外。rank正規化推奨`);
+    } else if(s.risk==='CATASTROPHIC'){
+      reasons.push(`risk=CATASTROPHIC（全同符号頂点あり）だがN<=閾値のため探索可。rank正規化推奨`);
+    }
+    if(avgN<minExploreN){
+      feasible=false;
+      reasons.push(`avg N/頂点=${avgN.toFixed(1)} < ${minExploreN}`);
+    } else if(feasible){
+      reasons.push(`avg N/頂点=${avgN.toFixed(1)} >= ${minExploreN} → 探索可`);
+    }
+    return {...s, avgN, feasible, reasons};
+  });
+}
+
+// 直前の超立体を可能な限り引き継ぎ、探索可でなくなっていたら最良のものへフォールバック
+function stepSolid(prevSolidName, N, minExploreN){
+  const ladder=ladderFor(N,minExploreN);
+  if(prevSolidName){
+    const prevEntry=ladder.find(l=>l.name===prevSolidName);
+    if(prevEntry && prevEntry.feasible) return prevSolidName;
+  }
+  const fallback=ladder.find(l=>l.feasible);
+  return fallback?fallback.name:null;
+}
+
+function colorForVertex(i,nVertices,solidName){
+  if(solidName==='Cell24') return V24[i];
+  const hue=Math.round(i*360/nVertices);
+  return `hsl(${hue},70%,55%)`;
+}
+function columnsForN(n){
+  if(n<=6) return n;
+  if(n<=8) return 4;
+  if(n<=24) return 6;
+  if(n<=60) return 10;
+  return 20;
+}
+
+// 「そのセルに潜った場合、そこから先どこまで（最良経路・都度①の引継ロジックで）
+//  潜り続けられるか」の最大深さと、次にクリックすべき頂点番号
+function maxRemainingInfo(path,N,prevSolidName,minExploreN){
+  const effSolid=stepSolid(prevSolidName,N,minExploreN);
+  if(!effSolid) return {depth:0,nextHop:null};
+  const scan=scanNode(path,N,nOf(effSolid));
+  let bestIdx=0;
+  scan.childN.forEach((v,idx)=>{ if(v>scan.childN[bestIdx]) bestIdx=idx; });
+  const bestChildN=scan.childN[bestIdx];
+  const nextSolid=stepSolid(effSolid,bestChildN,minExploreN);
+  if(!nextSolid) return {depth:0,nextHop:bestIdx};
+
+  let depth=1, curPath=[...path,bestIdx], curSolid=nextSolid, curN=bestChildN;
+  for(let i=1;i<MAX_LOOKAHEAD;i++){
+    const s=scanNode(curPath,curN,nOf(curSolid));
+    let bIdx=0;
+    s.childN.forEach((v,idx)=>{ if(v>s.childN[bIdx]) bIdx=idx; });
+    const bChildN=s.childN[bIdx];
+    const nSolid=stepSolid(curSolid,bChildN,minExploreN);
+    if(!nSolid) break;
+    depth+=1;
+    curPath=[...curPath,bIdx];
+    curSolid=nSolid;
+    curN=bChildN;
+  }
+  return {depth,nextHop:bestIdx};
+}
+
+// ── ナビゲーション状態 ──
+let stack=[];
+
+function makeRootNode(){
+  const minExploreN=currentMinExploreN();
+  const solid=stepSolid(null,ROOT_N,minExploreN);
+  return {path:[],parentN:ROOT_N,solid,
+    scan: solid ? scanNode([],ROOT_N,nOf(solid)) : null};
+}
+
+function current(){ return stack[stack.length-1]; }
+
+function goRoot(){
+  stack=[makeRootNode()];
+  render();
+}
+function goUp(){
+  if(stack.length<=1)return;
+  stack.pop();
+  render();
+}
+function goToBreadcrumb(i){
+  stack=stack.slice(0,i+1);
+  render();
+}
+
+// クリック＝即座に潜る。子の超立体は①のルール（引継 or フォールバック）で自動決定
+function clickCell(i){
+  const node=current();
+  if(!node.solid)return;
+  const childN=node.scan.childN[i];
+  const minExploreN=currentMinExploreN();
+  const childSolid=stepSolid(node.solid,childN,minExploreN);
+  if(!childSolid)return; // 行き止まり：どの超立体でも探索不可
+  const newPath=[...node.path,i];
+  stack.push({path:newPath,parentN:childN,solid:childSolid,
+    scan:scanNode(newPath,childN,nOf(childSolid))});
+  render();
+}
+
+// 手動での超立体切替（現在のノードのみ。探索可のものにしか切り替えられない）
+function manualSwitchSolid(name){
+  const node=current();
+  const minExploreN=currentMinExploreN();
+  const ladder=ladderFor(node.parentN,minExploreN);
+  const entry=ladder.find(l=>l.name===name);
+  if(!entry || !entry.feasible)return;
+  node.solid=name;
+  node.scan=scanNode(node.path,node.parentN,entry.n);
+  render();
+}
+
+function renderBreadcrumb(){
+  const el=gi('breadcrumb');
+  let html=`<span class="bc-item ${stack.length===1?'current':''}" onclick="goToBreadcrumb(0)">ルート</span>`;
+  for(let i=1;i<stack.length;i++){
+    const vIdx=stack[i].path[stack[i].path.length-1];
+    html+=`<span class="bc-sep">→</span><span class="bc-item ${i===stack.length-1?'current':''}" onclick="goToBreadcrumb(${i})">V${vIdx}</span>`;
+  }
+  el.innerHTML=html;
+}
+
+function renderSolidSwitcher(){
+  const node=current();
+  const minExploreN=currentMinExploreN();
+  const ladder=ladderFor(node.parentN,minExploreN);
+  const el=gi('solid-switcher');
+  let html=`<span class="sw-label">①超立体（自動引継・探索可の中から手動切替も可）:</span>`;
+  html+=ladder.map(l=>`
+    <button class="sw-btn ${l.name===node.solid?'active':''}" ${l.feasible?'':'disabled'}
+      onclick="manualSwitchSolid('${l.name}')" title="${l.reasons.join(' / ')}">
+      ${l.name} (${l.n})${l.name===node.solid?' ✓':''}
+    </button>`).join('');
+  html+=`<span class="sw-note">avg N/頂点 は現在の parentN=${node.parentN.toLocaleString()} 基準</span>`;
+  el.innerHTML=html;
+}
+
+function renderGrid(){
+  const node=current();
+  const wrap=gi('grid-wrap');
+  if(!node.solid || !node.scan){
+    wrap.style.display='block';
+    wrap.innerHTML=`<div id="insufficient">🔒 INSUFFICIENT_DATA — この部屋ではどの超立体でも探索用最低値(min_explore_n)に届きません。<br>一つ上に戻るか、min_explore_nを下げてください。</div>`;
+    return;
+  }
+  wrap.style.display='grid';
+  const {raw,weights,childN,hotIdx,nVertices}=node.scan;
+  const maxRaw=Math.max(...raw);
+  const minExploreN=currentMinExploreN();
+  wrap.style.gridTemplateColumns=`repeat(${columnsForN(nVertices)},1fr)`;
+
+  let out='';
+  // 2026-07-12整合：E8専用だった密表示分岐をrisk=CATASTROPHIC全般（E8・Cell600）に一般化
+  const nodeRisk = SOLIDS.find(s=>s.name===node.solid).risk;
+  const isDense = nodeRisk === 'CATASTROPHIC';
+  const order = [...Array(nVertices).keys()];
+  if(isDense){ order.sort((a,b)=>raw[b]-raw[a]); } // CATASTROPHIC risk: cosD降順で左上→右下に並べる
+
+  for(const i of order){
+    const cN=childN[i];
+    const idle = ladderFor(cN,minExploreN).every(l=>!l.feasible);
+    const strength=raw[i]/maxRaw;
+    const color=colorForVertex(i,nVertices,node.solid);
+    const info = idle ? {depth:0,nextHop:null} : maxRemainingInfo([...node.path,i],cN,node.solid,minExploreN);
+    const nextHopLine = idle ? '' : (info.nextHop===null ? '→ 行き止まり' : `→V${info.nextHop}`);
+    const bgOpacity = idle ? 1 : (0.30+0.70*strength);
+    const lines = isDense
+      ? `<span class="c-line">${cN}</span>
+         <span class="c-line">${info.depth}</span>
+         ${nextHopLine?`<span class="c-line c-nexthop">${nextHopLine}</span>`:''}
+         <span class="c-line">${(weights[i]*100).toFixed(1)}%</span>
+         <span class="c-line">${raw[i].toFixed(3)}</span>
+         <span class="c-line">V${i}</span>`
+      : `<span class="c-line">N=${cN}</span>
+         <span class="c-line">残depth=${info.depth}</span>
+         ${nextHopLine?`<span class="c-line c-nexthop">${nextHopLine}</span>`:''}
+         <span class="c-line">softmax=${(weights[i]*100).toFixed(1)}%</span>
+         <span class="c-line">cosD=${raw[i].toFixed(3)}</span>
+         <span class="c-line">V${i}</span>`;
+    out+=`
+      <div class="cell ${isDense?"e8":""} ${idle?'idle':''} ${i===hotIdx&&!idle?'hot':''}" onclick="clickCell(${i})">
+        <div class="c-bg" style="background:${color};opacity:${bgOpacity.toFixed(2)}"></div>
+        ${idle?'<span class="lock">🔒</span>':''}
+        <div class="c-content">
+          ${lines}
+        </div>
+      </div>`;
+  }
+  wrap.innerHTML=out;
+}
+
+function renderLive(){
+  const node=current();
+  gi('live-depth').textContent=stack.length-1;
+  gi('live-n').textContent=node.parentN.toLocaleString();
+  gi('live-solid').textContent=node.solid || '——';
+}
+
+function render(){
+  if(stack.length===0) stack=[makeRootNode()];
+  renderBreadcrumb();
+  renderSolidSwitcher();
+  renderGrid();
+  renderLive();
+}
+
+goRoot();
+</script>
+</body>
+</html>
